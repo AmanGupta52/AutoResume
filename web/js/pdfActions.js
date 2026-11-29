@@ -1,5 +1,5 @@
 import { generateResumePdf, pdfFileName } from './pdf.js';
-import { api } from './api.js';
+import { api, guest } from './api.js';
 import { toast } from './ui.js';
 import { generateResumeDocx, docxFileName } from './docx.js';
 
@@ -25,6 +25,7 @@ export async function downloadAndStorePdf(resume) {
   const { bytes, lossy } = generateResumePdf(resume);
   saveToDevice(bytes, pdfFileName(resume));
   if (lossy) toast('Some characters (for example Hindi) cannot be written to this PDF and show as "?". Use Print > Save as PDF to keep them.', 'error');
+  if (guest.active) { toast('PDF downloaded. Guest mode: nothing is saved online.'); return null; }
   try {
     const { resume: saved } = await api.uploadPdf(resume.id, bytes);
     toast('PDF downloaded and saved to your account.');

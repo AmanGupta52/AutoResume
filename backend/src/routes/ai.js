@@ -3,10 +3,10 @@ const express = require('express');
 const { wrap } = require('../middleware/error');
 const { createAiHandlers } = require('./aiHandlers');
 
-function createAiRouter(requireAuth, ai, usage) {
+function createAiRouter(authenticate, ai, usage) {
   const router = express.Router();
   const h = createAiHandlers({ ai, usage });
-  router.use(requireAuth);
+  router.use(authenticate); // a login, or a guest (no token)
   router.get('/status', wrap(h.status));
   router.post('/test', wrap(h.test));
   router.post('/chat', wrap(h.chat));

@@ -1,3 +1,15 @@
+# Guest mode: use everything without an account
+
+**First screen now asks "with an account or without?"** (web `#/start`, app welcome screen), and says plainly what each choice means.
+- **Without an account (guest):** every feature works (templates, ATS check, cover letter, PDF/Word, AI help). Nothing is uploaded.
+  - Web: resumes live in this browser tab only (`sessionStorage`), so they are erased when the tab or window is closed. A banner says so, and the browser asks before you close a tab that has resumes.
+  - Android: resumes stay in the phone's own database. Nothing is uploaded and Android removes the data with the app. Cloud backup and device-transfer of the database and settings are now switched off (`backup_rules.xml`, `data_extraction_rules.xml`), so no copy exists anywhere else.
+  - PDFs are never uploaded in guest mode. No sync.
+- **Guest to account:** log in or sign up from guest mode and tick "Add my guest resumes to my account" (on by default) to bring them along. "Erase and leave" deletes them instead.
+- **AI for guests:** `/api/ai/*` accepts requests with no token (an invalid token is still refused). Guests are counted per network address with a smaller allowance: new setting `AI_GUEST_DAILY_LIMIT` (default 20). Resumes and PDFs still need a login on the server.
+- Files: `web/js/api.js` (guest store), `auth.js` (chooser, import after login), `main.js`, `dashboard.js`, `landing.js`, `styles.css`; Android `ResumeViewModel.kt`, `AuthScreen.kt`, `MainActivity.kt`, `SettingsScreen.kt`, `ResumesScreen.kt`, `AiClient.kt`; backend `middleware/auth.js` (`optionalAuth`), `services/usage.js`, `routes/ai.js`.
+- Tests: guest allowance test in `backend/test/ai-handlers.test.js`, new `backend/test/optional-auth.test.js`.
+
 # Changes: AI backend, web parity, bug fixes
 
 ## AI on the backend (see AI-SETUP.md)

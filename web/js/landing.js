@@ -84,9 +84,9 @@ export function landingView() {
       h('h1', {}, 'A resume that gets past the ATS.'),
       h('p', { class: 'lp-sub' }, 'Build a clean, one-page resume, check it against any job post, write a matching cover letter and download a real A4 PDF. Works in your browser and syncs with the Android app.'),
       h('div', { class: 'actions' },
-        h('a', { class: 'btn primary lp-cta', href: '#/register' }, 'Create my resume'),
+        h('a', { class: 'btn primary lp-cta', href: '#/start' }, 'Create my resume'),
         apk ? h('a', { class: 'btn lp-cta', href: apk, rel: 'noopener' }, 'Get the Android app') : null),
-      h('p', { class: 'muted small' }, 'Free. No credit card. English and Hindi.')),
+      h('p', { class: 'muted small' }, 'Free. No credit card. Try it without an account, or sign up to save your resumes.')),
     heroVisual());
 
   const root = h('div', { class: 'lp' },
@@ -98,7 +98,7 @@ export function landingView() {
       h('span', { class: 'spacer' }),
       themeButton(),
       h('a', { class: 'btn small', href: '#/login' }, 'Log in'),
-      h('a', { class: 'btn small primary', href: '#/register' }, 'Sign up free')),
+      h('a', { class: 'btn small primary', href: '#/start' }, 'Get started')),
     hero,
     h('section', { class: 'lp-section' },
       h('h2', { class: 'lp-h2 lp-reveal' }, 'Everything you need to apply'),
@@ -112,7 +112,7 @@ export function landingView() {
     h('section', { class: 'lp-section lp-alt' },
       h('h2', { class: 'lp-h2 lp-reveal' }, 'How it works'),
       h('ol', { class: 'lp-steps' },
-        step(1, 'Sign up', 'Verify your email with a 6-digit code.', 0),
+        step(1, 'Choose how to start', 'Sign up to save and sync your resumes, or continue without an account.', 0),
         step(2, 'Fill it in', 'Use the guided setup, import a LinkedIn export, or edit freely with a live preview.', 1),
         step(3, 'Match the job', 'Run the ATS check, tailor your keywords, then download the PDF.', 2))),
     TH ? h('section', { class: 'lp-section' },
@@ -122,7 +122,7 @@ export function landingView() {
     h('section', { class: 'lp-section lp-final' },
       h('div', { class: 'lp-banner lp-glass lp-reveal' },
         h('h2', { class: 'lp-h2' }, 'Ready when you are'),
-        h('div', { class: 'actions center' }, h('a', { class: 'btn primary lp-cta', href: '#/register' }, 'Get started'), h('a', { class: 'btn lp-cta', href: '#/login' }, 'I already have an account')))),
+        h('div', { class: 'actions center' }, h('a', { class: 'btn primary lp-cta', href: '#/start' }, 'Get started'), h('a', { class: 'btn lp-cta', href: '#/login' }, 'I already have an account')))),
     h('footer', { class: 'lp-foot muted small' }, 'AutoResume · Your resumes are stored in your account and never shared.'));
 
   wireParallax(root, hero);

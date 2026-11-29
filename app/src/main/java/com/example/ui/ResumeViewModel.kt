@@ -30,7 +30,7 @@ enum class Screen { RESUMES, ATS, LETTER, SETTINGS, EDITOR, PREVIEW, GUIDED }
 
 data class AuthUser(val id: String, val name: String, val email: String)
 
-enum class AuthStage { LOGIN, REGISTER, VERIFY, FORGOT, RESET }
+enum class AuthStage { WELCOME, LOGIN, REGISTER, VERIFY, FORGOT, RESET }
 
 /** One-line message for the snackbar, optionally with an action such as Undo. */
 data class UiMessage(val text: String, val actionLabel: String? = null, val onAction: (() -> Unit)? = null)
@@ -95,7 +95,56 @@ class ResumeViewModel(private val dao: ResumeDao, private val app: Context) : Vi
     private fun token(): String = prefs.getString("auth_token", "") ?: ""
 
     val auth = MutableStateFlow(loadAuth())
-    val authStage = MutableStateFlow(AuthStage.LOGIN)
+    val authStage = MutableStateFlow(AuthStage.WELCOME)
+
+    // ---------- guest mode: use everything without an account ----------
+    // Resumes stay in the phone's own database. Nothing is uploaded, and Android deletes the database with the app.
+    // (Cloud backup is switched off for it in backup_rules.xml / data_extraction_rules.xml, so no copy exists anywhere else.)
+    val guest = MutableStateFlow(prefs.getBoolean("guest_mode", false) && loadAuth() == null)
+    /** The guest reminder on the resume list is shown for a few seconds after the app opens, once per app start. */
+    val guestBannerVisible = MutableStateFlow(true)
+
+    /** A guest opened log in / sign up. */
+    val guestWantsAccount = MutableStateFlow(false)
+    /** On the log in screen of a guest: bring the guest resumes into the account. */
+    val keepGuestData = MutableStateFlow(true)
+
+    fun enterGuest() {
+        prefs.edit().putBoolean("guest_mode", true).apply()
+        guest.value = true
+        guestWantsAccount.value = false
+        authError.value = null
+        authNotice.value = null
+        aiAvailableFlow.value = AiClient.isConfigured
+        screen.value = Screen.RESUMES
+    }
+
+    /** A guest wants to log in or sign up (their resumes can come along). */
+    fun guestOpenAccount(register: Boolean) {
+        guestWantsAccount.value = true
+        keepGuestData.value = true
+        authGo(if (register) AuthStage.REGISTER else AuthStage.LOGIN)
+    }
+
+    fun guestBackToApp() {
+        guestWantsAccount.value = false
+        authGo(AuthStage.WELCOME)
+    }
+
+    /** Erases every resume on this phone and returns to the first screen. */
+    fun leaveGuest() {
+        viewModelScope.launch {
+            sync.wipeLocal()
+            draft.value = null
+            resetAi()
+            prefs.edit().putBoolean("guest_mode", false).apply()
+            guest.value = false
+            guestWantsAccount.value = false
+            screen.value = Screen.RESUMES
+            authStage.value = AuthStage.WELCOME
+            aiAvailableFlow.value = false
+        }
+    }
     val authBusy = MutableStateFlow(false)
     val authError = MutableStateFlow<String?>(null)
     val authNotice = MutableStateFlow<String?>(null)
@@ -201,8 +250,12 @@ class ResumeViewModel(private val dao: ResumeDao, private val app: Context) : Vi
         val user = AuthUser(u.optString("id"), u.optString("name"), u.optString("email"))
         val last = prefs.getString("auth_last_uid", "") ?: ""
         viewModelScope.launch {
-            // another person's resumes must not stay on this phone
-            if (last.isNotBlank() && last != user.id) sync.wipeLocal()
+            val wasGuest = guest.value
+            // another person's resumes must not stay on this phone. Guest resumes are the phone owner's own:
+            // they are kept (and uploaded to the account) unless the person chose to leave them behind.
+            if (wasGuest) { if (!keepGuestData.value) sync.wipeLocal() }
+            else if (last.isNotBlank() && last != user.id) sync.wipeLocal()
+            if (wasGuest) { prefs.edit().putBoolean("guest_mode", false).apply(); guest.value = false; guestWantsAccount.value = false }
             prefs.edit().putString("auth_token", tokenValue).putString("auth_uid", user.id)
                 .putString("auth_name", user.name).putString("auth_email", user.email).putString("auth_last_uid", user.id).apply()
             authStage.value = AuthStage.LOGIN

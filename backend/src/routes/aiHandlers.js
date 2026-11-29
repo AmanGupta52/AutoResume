@@ -14,7 +14,7 @@ const toHttp = (e) => (e instanceof AiError ? new HttpError(e.status, e.code, e.
 const isAbort = (e) => e && e.name === 'AbortError';
 
 /**
- * The AI endpoints. All of them need a login, count against the person's daily allowance and answer either as one
+ * The AI endpoints. A login is optional (guests are counted by network address, with a smaller allowance); they count against the daily allowance and answer either as one
  * JSON object or, with `"stream": true`, as server-sent events:
  *   event: text   data: {"text": "<answer so far>"}
  *   event: done   data: {"text": "...", "model": "...", ...extra}
@@ -71,7 +71,7 @@ function createAiHandlers({ ai, usage }) {
 
   return {
     async status(req, res) {
-      res.json({ enabled: ai.enabled, remainingToday: usage.remaining(req.user._id), dailyLimit: usage.dailyLimit });
+      res.json({ enabled: ai.enabled, remainingToday: usage.remaining(req.user._id), dailyLimit: usage.limitOf ? usage.limitOf(req.user._id) : usage.dailyLimit, ...(req.user.guest ? { guest: true } : {}) });
     },
 
     /** Settings > Test AI connection: one tiny request that shows exactly why AI fails, if it does. */

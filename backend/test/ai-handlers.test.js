@@ -209,3 +209,19 @@ test('regression: the target job survives the server (the unit separator used to
   assert.equal(clean.atsFeedback, stored);
   assert.equal(clean.summary, 'badchar');   // every other field still loses control characters
 });
+
+test('guests (no account) get a smaller daily allowance, counted per network address', async () => {
+  const calls = [];
+  const ai = { enabled: true, async complete() { calls.push(1); return { text: 'ok', model: 'm' }; } };
+  const usage = createUsageLimiter({ dailyLimit: 5, guestDailyLimit: 2, maxParallel: 2 });
+  const h = createAiHandlers({ ai, usage });
+  const guestA = { _id: 'guest:1.2.3.4', guest: true };
+  const guestB = { _id: 'guest:5.6.7.8', guest: true };
+  for (let i = 0; i < 2; i++) await h.assist({ user: guestA, body: { kind: 'SUMMARY', data: sample() } }, fakeRes());
+  await rejectsWith(h.assist({ user: guestA, body: { kind: 'SUMMARY', data: sample() } }, fakeRes()), 429, 'QUOTA');
+  await h.assist({ user: guestB, body: { kind: 'SUMMARY', data: sample() } }, fakeRes()); // another address is not affected
+  const st = fakeRes();
+  await h.status({ user: guestB }, st);
+  assert.deepEqual(st.body, { enabled: true, remainingToday: 1, dailyLimit: 2, guest: true });
+  assert.equal(usage.limitOf('someUserId'), 5);
+});

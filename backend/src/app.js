@@ -11,14 +11,14 @@ const { createUsageLimiter } = require('./services/usage');
 const { createAuthRouter } = require('./routes/auth');
 const { createResumesRouter } = require('./routes/resumes');
 const { createAiRouter } = require('./routes/ai');
-const { requireAuth } = require('./middleware/auth');
+const { requireAuth, optionalAuth } = require('./middleware/auth');
 const { notFound, errorHandler } = require('./middleware/error');
 
 function createApp(config, {
   email = createEmailService(config),
   storage = createCloudinaryService(config),
   ai = createNvidiaService(config),
-  usage = createUsageLimiter({ dailyLimit: config.ai.dailyLimit, maxParallel: config.ai.maxParallel }),
+  usage = createUsageLimiter({ dailyLimit: config.ai.dailyLimit, guestDailyLimit: config.ai.guestDailyLimit, maxParallel: config.ai.maxParallel }),
 } = {}) {
   const app = express();
   if (config.trustProxy) app.set('trust proxy', 1);
@@ -68,7 +68,7 @@ function createApp(config, {
   app.use('/api/auth/forgot', mailLimiter);
   app.use('/api/auth', authLimiter, createAuthRouter(config, email, storage));
   app.use('/api/resumes', apiLimiter, createResumesRouter(config, requireAuth(config), storage));
-  app.use('/api/ai', aiLimiter, createAiRouter(requireAuth(config), ai, usage));
+  app.use('/api/ai', aiLimiter, createAiRouter(optionalAuth(config), ai, usage));
   app.use('/api', notFound);
 
   // the web app (plain files, no build step)

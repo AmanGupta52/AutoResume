@@ -259,10 +259,30 @@ input.code{font-size:1.6rem;letter-spacing:.45em;text-align:center}
 @supports not ((-webkit-background-clip:text) or (background-clip:text)){
   .brand,.score .big{-webkit-text-fill-color:initial;color:var(--text)}
 }
+/* ---- Guest mode (use the app without an account) ---- */
+.auth.start{max-width:860px}
+.start-title{text-align:center;margin:6px 0 4px}
+.start-sub{text-align:center;max-width:560px;margin:0 auto 18px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.choice{padding:22px;border-radius:var(--radius);display:flex;flex-direction:column;gap:6px}
+.choice h2{margin:0}
+.points{list-style:none;margin:10px 0 16px;padding:0;display:grid;gap:9px;flex:1}
+.points li{display:flex;gap:10px;align-items:flex-start;font-size:.95rem;line-height:1.35}
+.points .mark{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:.8rem;font-weight:700}
+.points .yes .mark{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.points .no .mark{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.choice .actions{display:grid;gap:8px}
+.choice .btn.block{width:100%;text-align:center;justify-content:center}
+.auth-alt{margin-top:10px}
+.check{display:flex;gap:10px;align-items:center;margin:10px 0;font-size:.95rem}
+.guest-keep{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--field)}
+.guest-banner{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;padding:9px 16px;font-size:.9rem;text-align:center;
+  background:color-mix(in srgb,var(--warn) 16%,var(--solid));border-bottom:1px solid color-mix(in srgb,var(--warn) 40%,transparent)}
+@media (max-width:700px){.choices{grid-template-columns:1fr}}
 @media print{
   body::before{display:none}
   body{background:#fff}
-  .topbar,.bar,.form{display:none}
+  .topbar,.bar,.form,.guest-banner{display:none}
   .preview{background:none;border:0;box-shadow:none;padding:0}
   .pv-wrap{box-shadow:none}
 }

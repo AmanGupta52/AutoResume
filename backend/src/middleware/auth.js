@@ -31,4 +31,20 @@ function requireAuth(config) {
   };
 }
 
-module.exports = { signToken, requireAuth };
+/**
+ * Like requireAuth, but a request with NO token is let through as a guest (req.user = { _id: 'guest:<ip>', guest: true }).
+ * A request that sends a token must still have a valid one, so an expired login is told to log in again.
+ * Used only for the AI routes, so people can try the app without an account. Resumes always need a real login.
+ */
+function optionalAuth(config) {
+  const strict = requireAuth(config);
+  return (req, res, next) => {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (token) return strict(req, res, next);
+    req.user = { _id: 'guest:' + (req.ip || 'unknown'), guest: true };
+    next();
+  };
+}
+
+module.exports = { signToken, requireAuth, optionalAuth };

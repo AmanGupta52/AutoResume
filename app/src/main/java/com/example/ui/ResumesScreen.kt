@@ -27,6 +27,10 @@ import java.util.Date
 @Composable
 fun ResumesScreen(vm: ResumeViewModel) {
     val resumes by vm.resumes.collectAsState()
+    val isGuest by vm.guest.collectAsState()
+    val bannerVisible by vm.guestBannerVisible.collectAsState()
+    // only the first 3 seconds after the app opens; switching tabs later does not bring it back
+    LaunchedEffect(isGuest) { if (isGuest && vm.guestBannerVisible.value) { kotlinx.coroutines.delay(3000); vm.guestBannerVisible.value = false } }
     var showNew by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<Resume?>(null) }
     var toRename by remember { mutableStateOf<Resume?>(null) }
@@ -42,13 +46,22 @@ fun ResumesScreen(vm: ResumeViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Your resumes", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
                     Text(
-                        if (resumes.isEmpty()) "Create your first resume in a minute." else "${resumes.size} saved on this device",
+                        if (resumes.isEmpty()) "Create your first resume in a minute." else if (isGuest) "${resumes.size} on this phone (guest mode)" else "${resumes.size} saved on this device",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = { importer.launch("*/*") }) {
                         Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Import from LinkedIn (.zip)")
+                    }
+                }
+            }
+            if (isGuest && bannerVisible) item {
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Guest mode", style = MaterialTheme.typography.titleSmall)
+                        Text("Your resumes stay on this phone only and are lost if you delete the app. Save your PDF before then.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { vm.guestOpenAccount(register = true) }) { Text(if (resumes.isEmpty()) "Create an account to save your work" else "Create an account to keep them") }
                     }
                 }
             }

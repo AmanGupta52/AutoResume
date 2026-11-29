@@ -12,6 +12,7 @@ NVIDIA key. Nothing secret is built into the APK or sent to a browser.
    NVIDIA_API_KEY=nvapi-xxxxxxxxxxxxxxxx
    NVIDIA_MODEL=auto          # the server picks a live model; NVIDIA retires free models every few weeks
    AI_DAILY_LIMIT=150         # AI requests per person per day (protects your free allowance)
+   AI_GUEST_DAILY_LIMIT=20    # same, for people using the app without an account (per network address)
    AI_MAX_PARALLEL=2          # requests one person can run at the same time
    ```
 3. Restart the backend. The log says `AI: ON (NVIDIA ...)`. `GET /api/health` shows `"ai": true`.

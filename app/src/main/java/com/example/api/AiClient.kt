@@ -22,7 +22,7 @@ enum class AiError(val message: String) {
     TIMEOUT("The AI took too long to answer. Tap Retry."),
     BAD_KEY("The server's NVIDIA API key was not accepted. The server owner must check NVIDIA_API_KEY."),
     RATE_LIMIT("Too many requests right now. Wait a few seconds and tap Retry."),
-    QUOTA("You have used all your AI requests for today. They reset tomorrow."),
+    QUOTA("You have used all your AI requests for today. They reset tomorrow. (An account gets a bigger allowance.)"),
     SERVER("The AI service is busy. Tap Retry in a moment."),
     MODEL_GONE("NVIDIA has retired every AI model the server tried. Please try again later."),
     EMPTY("The AI sent an empty answer. Tap Retry."),
@@ -41,7 +41,7 @@ data class AiMessage(val role: String, val content: String)
  * AI requests through the AutoResume backend (POST /api/ai/chat), which holds the NVIDIA key and picks a live
  * NVIDIA model. Nothing secret is built into the app any more, and a retired model never needs an app update.
  *
- * It needs the backend address (BACKEND_URL) and a logged-in account: [tokenProvider] returns the login token.
+ * It needs the backend address (BACKEND_URL). A logged-in account sends its token ([tokenProvider]); a guest sends none and gets a smaller daily allowance.
  * Every failure comes back as [AiResult.Fail] with a reason; nothing is ever invented.
  */
 object AiClient {
@@ -51,10 +51,10 @@ object AiClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    /** Set once by the app (the ViewModel): returns the current login token, or "" when logged out. */
+    /** Set once by the app (the ViewModel): returns the current login token, or "" for a guest. */
     @Volatile var tokenProvider: () -> String = { "" }
 
-    val isConfigured: Boolean get() = BackendClient.isConfigured && tokenProvider().isNotBlank()
+    val isConfigured: Boolean get() = BackendClient.isConfigured
 
     /** Removes <think>...</think> (also an unfinished one while streaming) and stray markdown fences. */
     fun clean(s: String): String = s
@@ -76,7 +76,7 @@ object AiClient {
 
     private fun request(json: String, stream: Boolean): Request = Request.Builder()
         .url(BackendClient.urlOf("/api/ai/chat"))
-        .header("Authorization", "Bearer ${tokenProvider()}")
+        .apply { tokenProvider().takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") } }
         .header("Accept", if (stream) "text/event-stream" else "application/json")
         .post(json.toRequestBody("application/json".toMediaType()))
         .build()

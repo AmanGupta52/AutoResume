@@ -23,6 +23,8 @@ function parseAi(env) {
     baseUrl: (unquote(env.NVIDIA_BASE_URL) || 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, ''),
     timeoutMs: n(env.AI_TIMEOUT_MS, 90000),
     dailyLimit: n(env.AI_DAILY_LIMIT, 150),
+    // people using the app without an account share nothing: each is counted by network address, with a smaller allowance
+    guestDailyLimit: n(env.AI_GUEST_DAILY_LIMIT, 20),
     maxParallel: n(env.AI_MAX_PARALLEL, 2),
   };
 }

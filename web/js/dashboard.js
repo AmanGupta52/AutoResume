@@ -1,5 +1,5 @@
 import { h, toast, timeAgo, modal, withBusy, fill } from './ui.js';
-import { api, session } from './api.js';
+import { api, session, guest } from './api.js';
 import { blankData, newRef, normalize, sampleData } from './model.js';
 import { downloadAndStorePdf, downloadDocx, isStoredPdfUrl } from './pdfActions.js';
 import { renderResumeHtml, webTemplate } from './templates.js';
@@ -34,7 +34,7 @@ export function renderDashboard(root, nav) {
     try {
       const { resumes } = await api.listResumes();
       if (!resumes.length) {
-        fill(list, h('div', { class: 'empty card' }, h('h2', {}, 'No resumes yet'), h('p', { class: 'muted' }, 'Create your first resume. It saves automatically.'),
+        fill(list, h('div', { class: 'empty card' }, h('h2', {}, 'No resumes yet'), h('p', { class: 'muted' }, guest.active ? 'Create your first resume. It stays in this tab until you close it.' : 'Create your first resume. It saves automatically.'),
           h('div', { class: 'actions center' }, h('button', { class: 'btn primary', onclick: newResume }, 'Create a resume'), h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Import from LinkedIn'))));
         return;
       }
@@ -105,7 +105,7 @@ export function renderDashboard(root, nav) {
   }
 
   fill(root, h('main', { class: 'page' },
-    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'My resumes'), h('p', { class: 'muted' }, 'Saved to your account. Download a PDF or Word file any time.')),
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'My resumes'), h('p', { class: 'muted' }, guest.active ? 'Guest mode: kept in this tab only. Download your PDF or Word file before you close it.' : 'Saved to your account. Download a PDF or Word file any time.')),
       h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Import LinkedIn'), h('button', { class: 'btn primary', onclick: newResume }, '+ New resume'))),
     fileInput, list));
   load();

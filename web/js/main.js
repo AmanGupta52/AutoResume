@@ -1,9 +1,9 @@
 import { h, toast, modal, withBusy, fill } from './ui.js';
 import { t, LANGS, getLang, setLang } from './i18n.js';
 import { aiOn, loadAiState } from './aistate.js';
-import { session, api, API_BASE } from './api.js';
+import { session, api, guest, API_BASE } from './api.js';
 import { landingView } from './landing.js';
-import { loginView, registerView, verifyView, forgotView, resetView } from './auth.js';
+import { startView, loginView, registerView, verifyView, forgotView, resetView } from './auth.js';
 import { renderDashboard, deleteAccountFlow } from './dashboard.js';
 import { renderEditor } from './editor.js';
 import { renderGuided } from './guided.js';
@@ -18,19 +18,38 @@ const nav = (hash) => {
   if (location.hash === hash) render(); else location.hash = hash;
 };
 
-const AUTH_ROUTES = { '#/login': loginView, '#/register': registerView, '#/verify': verifyView, '#/forgot': forgotView, '#/reset': resetView };
+const AUTH_ROUTES = { '#/start': startView, '#/login': loginView, '#/register': registerView, '#/verify': verifyView, '#/forgot': forgotView, '#/reset': resetView };
 
 function shell(content) {
   const user = session.user;
+  const isGuest = guest.active;
   return h('div', { class: 'shell' },
     h('header', { class: 'topbar' },
       h('a', { href: '#/resumes', class: 'brand' }, 'AutoResume'),
       h('span', { class: 'spacer' }),
-      h('span', { class: 'muted small user' }, user ? user.name : ''),
+      h('span', { class: 'muted small user' }, isGuest ? 'Guest' : (user ? user.name : '')),
       themeToggle(),
       h('button', { class: 'btn small', onclick: openSettings }, 'Settings'),
-      h('button', { class: 'btn small', onclick: logout }, 'Log out')),
+      isGuest ? h('a', { class: 'btn small primary', href: '#/login' }, 'Log in / Sign up') : h('button', { class: 'btn small', onclick: logout }, 'Log out')),
+    isGuest ? guestBanner() : null,
     content);
+}
+
+/** Always visible in guest mode, so nobody loses work by surprise. */
+function guestBanner() {
+  const n = guest.count;
+  return h('div', { class: 'guest-banner', role: 'status' },
+    h('span', {}, h('b', {}, 'Guest mode. '), 'Nothing is saved online. Your resumes are erased when you close this tab. Download your PDF before you leave.'),
+    h('a', { class: 'link', href: '#/register' }, n ? 'Create an account to keep ' + (n === 1 ? 'it' : 'them') : 'Create an account to keep your work'));
+}
+
+/** Leaves guest mode for good: every guest resume is erased. */
+function exitGuest() {
+  const n = guest.count;
+  if (n && !window.confirm(`Leave guest mode? Your ${n} guest resume${n === 1 ? '' : 's'} will be erased and cannot be brought back.\n\nTo keep ${n === 1 ? 'it' : 'them'}, choose Cancel and create an account instead.`)) return;
+  guest.exit();
+  toast('Guest resumes were erased.');
+  nav('#/start');
 }
 
 /** Quick theme button in the top bar: cycles System, Light, Dark, OLED black. */
@@ -62,9 +81,18 @@ function openSettings() {
     h('h3', {}, 'Language'), lang, h('p', { class: 'muted small' }, 'Changes the menus and buttons. Your resume text is never translated.'),
     field('Theme', theme),
     h('h3', {}, 'AI writing help'), aiText, test,
-    h('h3', {}, 'Account'), h('p', { class: 'muted' }, user ? `${user.name} · ${user.email}` : ''),
-    h('p', { class: 'muted small' }, 'Your resumes are saved to your account and sync with the phone app.'),
-    h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { m.close(); logout(); } }, 'Log out'), h('button', { class: 'btn danger', type: 'button', onclick: () => { m.close(); deleteAccountFlow(nav); } }, 'Delete account'))));
+    guest.active
+      ? h('div', {},
+        h('h3', {}, 'Guest mode'),
+        h('p', { class: 'muted' }, 'You are using AutoResume without an account. Nothing is saved online, and your resumes are erased when you close this tab.'),
+        h('div', { class: 'actions' },
+          h('a', { class: 'btn primary', href: '#/register', onclick: () => m.close() }, 'Create an account'),
+          h('a', { class: 'btn', href: '#/login', onclick: () => m.close() }, 'Log in'),
+          h('button', { class: 'btn danger', type: 'button', onclick: () => { m.close(); exitGuest(); } }, 'Erase and leave')))
+      : h('div', {},
+        h('h3', {}, 'Account'), h('p', { class: 'muted' }, user ? `${user.name} · ${user.email}` : ''),
+        h('p', { class: 'muted small' }, 'Your resumes are saved to your account and sync with the phone app.'),
+        h('div', { class: 'actions' }, h('button', { class: 'btn', type: 'button', onclick: () => { m.close(); logout(); } }, 'Log out'), h('button', { class: 'btn danger', type: 'button', onclick: () => { m.close(); deleteAccountFlow(nav); } }, 'Delete account')))));
 }
 
 function logout() {
@@ -77,16 +105,18 @@ function render() {
   leave(); leave = () => {};
   const hash = location.hash || '#/';
   const loggedIn = !!session.token;
+  const inApp = loggedIn || guest.enabled; // a login, or "continue without an account" in this tab
   const authView = AUTH_ROUTES[hash];
 
   if (authView) {
+    // a guest may still open log in / sign up / the chooser (to move to an account); someone logged in may not
     if (loggedIn && hash !== '#/verify' && hash !== '#/reset') return nav('#/resumes');
     fill(root, authView(nav));
     return;
   }
-  if (!loggedIn) {
+  if (!inApp) {
     if (hash === '#/' || hash === '#') { fill(root, landingView()); return; }
-    return nav('#/login');
+    return nav('#/start');
   }
 
   const edit = hash.match(/^#\/edit\/([A-Za-z0-9]+)$/);
@@ -103,7 +133,9 @@ function render() {
 }
 
 window.addEventListener('hashchange', render);
-if (session.token) loadAiState();
+// Closing or reloading a guest tab with resumes in it would lose them (a reload keeps them, closing does not): ask first.
+window.addEventListener('beforeunload', (e) => { if (guest.active && guest.count > 0) { e.preventDefault(); e.returnValue = ''; } });
+if (session.token || guest.enabled) loadAiState();
 window.addEventListener('auth:expired', () => { toast('Your session expired. Please log in again.', 'error'); nav('#/login'); });
 render();
 

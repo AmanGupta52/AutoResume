@@ -1,4 +1,4 @@
-import { api } from './api.js';
+import { api, guest } from './api.js';
 import { normalize } from './model.js';
 import { debounce } from './ui.js';
 
@@ -28,7 +28,7 @@ export function createStore(initial, { onStatus, onConflict }) {
       const { resume: saved } = await api.updateResume(resume.id, { name: resume.name, data: resume.data, clientUpdatedAt: stamp });
       resume.clientUpdatedAt = saved.clientUpdatedAt;
       savedVersion = mine;
-      if (mine === version) onStatus('All changes saved'); else queued = true;
+      if (mine === version) onStatus(guest.active ? 'Kept for this session (guest)' : 'All changes saved'); else queued = true;
     } catch (e) {
       if (e.status === 409 && e.data && e.data.resume) { conflict = e.data.resume; onStatus('Not saved: changed elsewhere', true); onConflict(conflict); }
       else if (e.status === 0 || e.status >= 500) { onStatus('Offline. Retrying...', true); clearTimeout(retryTimer); if (!destroyed) retryTimer = setTimeout(save, 5000); }

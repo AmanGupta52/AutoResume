@@ -24,6 +24,80 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Guest mode: use everything without an account. Nothing is sent to or kept on the server, and nothing is written to
+ * the disk. Resumes live in this browser tab (sessionStorage), so they are gone as soon as the tab or window is closed.
+ * (If the browser blocks sessionStorage they live in memory only, which is the same promise with a shorter life.)
+ */
+const GUEST_FLAG = 'autoresume_guest';
+const GUEST_DATA = 'autoresume_guest_data';
+const GUEST_MAX = 50; // the same limit as an account
+let guestFlagMemory = false;
+let guestList = null; // loaded on first use
+
+function guestLoad() {
+  if (guestList) return guestList;
+  try { guestList = JSON.parse(sessionStorage.getItem(GUEST_DATA) || '[]'); } catch { guestList = []; }
+  if (!Array.isArray(guestList)) guestList = [];
+  return guestList;
+}
+function guestSave() {
+  try { sessionStorage.setItem(GUEST_DATA, JSON.stringify(guestList || [])); } catch { /* storage full or blocked: keep it in memory */ }
+}
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const guestId = () => 'g' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Date.now()) + Math.random().toString(36).slice(2, 12));
+const notFound = () => new ApiError(404, 'NOT_FOUND', 'Resume not found.');
+
+export const guest = {
+  /** The person chose "continue without an account" in this tab. */
+  get enabled() { try { return sessionStorage.getItem(GUEST_FLAG) === '1'; } catch { return guestFlagMemory; } },
+  /** Guest mode is on and nobody is logged in. A real login always wins. */
+  get active() { return this.enabled && !session.token; },
+  enter() { guestFlagMemory = true; try { sessionStorage.setItem(GUEST_FLAG, '1'); } catch { /* memory only */ } },
+  /** Leaves guest mode and erases every guest resume. */
+  exit() {
+    guestFlagMemory = false; guestList = [];
+    try { sessionStorage.removeItem(GUEST_FLAG); sessionStorage.removeItem(GUEST_DATA); } catch { /* nothing to remove */ }
+  },
+  get count() { return guestLoad().length; },
+  /** A copy of the guest resumes, newest first (used to move them into an account after login). */
+  snapshot() { return clone(guestLoad()).sort((a, b) => (b.clientUpdatedAt || 0) - (a.clientUpdatedAt || 0)); },
+
+  list: () => ({ resumes: guest.snapshot() }),
+  get(id) {
+    const r = guestLoad().find((x) => x.id === id);
+    if (!r) throw notFound();
+    return { resume: clone(r) };
+  },
+  create(body) {
+    const list = guestLoad();
+    if (body.clientRef) { const same = list.find((x) => x.clientRef === body.clientRef); if (same) return { resume: clone(same) }; }
+    if (list.length >= GUEST_MAX) throw new ApiError(400, 'LIMIT', `You can keep up to ${GUEST_MAX} resumes. Delete one first.`);
+    const now = new Date().toISOString();
+    const r = { id: guestId(), name: String(body.name || 'My resume').slice(0, 120), data: clone(body.data || {}), clientRef: body.clientRef || null, pdf: null,
+      clientUpdatedAt: Number(body.clientUpdatedAt) || Date.now(), createdAt: now, updatedAt: now };
+    list.push(r); guestSave();
+    return { resume: clone(r) };
+  },
+  update(id, body) {
+    const r = guestLoad().find((x) => x.id === id);
+    if (!r) throw notFound();
+    if (body.name !== undefined) r.name = String(body.name).slice(0, 120);
+    if (body.data !== undefined) r.data = clone(body.data);
+    r.clientUpdatedAt = Number(body.clientUpdatedAt) || Date.now();
+    r.updatedAt = new Date().toISOString();
+    guestSave();
+    return { resume: clone(r) };
+  },
+  remove(id) {
+    const list = guestLoad();
+    const i = list.findIndex((x) => x.id === id);
+    if (i < 0) throw notFound();
+    list.splice(i, 1); guestSave();
+    return { ok: true };
+  },
+};
+
 async function request(method, path, body, auth = true) {
   let res;
   try {
@@ -55,7 +129,7 @@ async function request(method, path, body, auth = true) {
 async function stream(path, body, onText, signal) {
   let res;
   try {
-    res = await fetch(API + path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: 'Bearer ' + session.token }, body: JSON.stringify({ ...body, stream: true }) });
+    res = await fetch(API + path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...(session.token ? { Authorization: 'Bearer ' + session.token } : {}) }, body: JSON.stringify({ ...body, stream: true }) });
   } catch (e) {
     if (e && e.name === 'AbortError') throw e;
     throw new ApiError(0, 'NETWORK', 'Cannot reach the server. Check your internet connection.');
@@ -104,11 +178,12 @@ export const api = {
   forgot: (email) => request('POST', '/auth/forgot', { email }, false),
   reset: (email, code, password) => request('POST', '/auth/reset', { email, code, password }, false),
   deleteAccount: (password) => request('DELETE', '/auth/me', { password }),
-  listResumes: () => request('GET', '/resumes'),
-  getResume: (id) => request('GET', '/resumes/' + encodeURIComponent(id)),
-  createResume: (body) => request('POST', '/resumes', body),
-  updateResume: (id, body) => request('PUT', '/resumes/' + encodeURIComponent(id), body),
-  deleteResume: (id) => request('DELETE', '/resumes/' + encodeURIComponent(id)),
+  // Resumes: on the server for an account, in this tab only for a guest (see `guest` above).
+  listResumes: () => (guest.active ? Promise.resolve().then(() => guest.list()) : request('GET', '/resumes')),
+  getResume: (id) => (guest.active ? Promise.resolve().then(() => guest.get(id)) : request('GET', '/resumes/' + encodeURIComponent(id))),
+  createResume: (body) => (guest.active ? Promise.resolve().then(() => guest.create(body)) : request('POST', '/resumes', body)),
+  updateResume: (id, body) => (guest.active ? Promise.resolve().then(() => guest.update(id, body)) : request('PUT', '/resumes/' + encodeURIComponent(id), body)),
+  deleteResume: (id) => (guest.active ? Promise.resolve().then(() => guest.remove(id)) : request('DELETE', '/resumes/' + encodeURIComponent(id))),
   uploadPdf: (id, bytes) => request('PUT', '/resumes/' + encodeURIComponent(id) + '/pdf', bytes),
   // AI (the NVIDIA key stays on the server). Each takes the resume's data; pass an AbortSignal to cancel.
   aiStatus: () => request('GET', '/ai/status'),

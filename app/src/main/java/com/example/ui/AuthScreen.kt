@@ -49,6 +49,9 @@ fun AuthScreen(vm: ResumeViewModel) {
     val error by vm.authError.collectAsState()
     val notice by vm.authNotice.collectAsState()
     val pending by vm.pendingEmail.collectAsState()
+    val guest by vm.guest.collectAsState()
+    val keepGuest by vm.keepGuestData.collectAsState()
+    val guestResumes by vm.resumes.collectAsState()
 
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -75,6 +78,7 @@ fun AuthScreen(vm: ResumeViewModel) {
         Text("AutoResume", style = MaterialTheme.typography.headlineMedium)
         Text(
             when (stage) {
+                AuthStage.WELCOME -> "How do you want to use it? You can change your mind later."
                 AuthStage.LOGIN -> "Log in to see your resumes on every device."
                 AuthStage.REGISTER -> "Create an account. Your resumes are saved to it, so they follow you to the web."
                 AuthStage.VERIFY -> "Check your email"
@@ -96,20 +100,27 @@ fun AuthScreen(vm: ResumeViewModel) {
         }
 
         when (stage) {
+            AuthStage.WELCOME -> Welcome(vm)
             AuthStage.LOGIN -> {
                 Field("Email", email, { email = it }, Modifier.fillMaxWidth(), keyboard = KeyboardType.Email)
                 PasswordField("Password", password) { password = it }
+                if (guest && guestResumes.isNotEmpty()) KeepGuestRow(guestResumes.size, keepGuest) { vm.keepGuestData.value = it }
                 PrimaryAction(if (busy) "Logging in..." else "Log in", busy || email.isBlank() || password.isBlank()) { vm.login(email, password) }
                 TextButton(onClick = { vm.authGo(AuthStage.FORGOT) }) { Text("Forgot password?") }
                 TextButton(onClick = { vm.authGo(AuthStage.REGISTER) }) { Text("Create an account") }
+                if (guest) TextButton(onClick = { vm.guestBackToApp() }) { Text("Back to guest mode") }
+                else TextButton(onClick = { vm.enterGuest() }) { Text("Or continue without an account") }
             }
             AuthStage.REGISTER -> {
                 Field("Your name", name, { name = it }, Modifier.fillMaxWidth())
                 Field("Email", email, { email = it }, Modifier.fillMaxWidth(), keyboard = KeyboardType.Email)
                 PasswordField("Password", password) { password = it }
                 Text("At least 8 characters, with a letter and a number.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (guest && guestResumes.isNotEmpty()) KeepGuestRow(guestResumes.size, keepGuest) { vm.keepGuestData.value = it }
                 PrimaryAction(if (busy) "Creating..." else "Create account", busy || name.isBlank() || email.isBlank() || password.length < 8) { vm.register(name, email, password) }
                 TextButton(onClick = { vm.authGo(AuthStage.LOGIN) }) { Text("I already have an account") }
+                if (guest) TextButton(onClick = { vm.guestBackToApp() }) { Text("Back to guest mode") }
+                else TextButton(onClick = { vm.enterGuest() }) { Text("Or continue without an account") }
             }
             AuthStage.VERIFY -> {
                 Text(pending, style = MaterialTheme.typography.bodyMedium)
@@ -139,5 +150,55 @@ fun AuthScreen(vm: ResumeViewModel) {
 private fun PrimaryAction(label: String, disabled: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = !disabled, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.small) {
         Text(label)
+    }
+}
+
+/** One line of a "what you get" list: a tick for a benefit, a dash for a limit. */
+@Composable
+private fun Point(good: Boolean, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        Text(if (good) "\u2713" else "\u2013", color = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium)
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+    }
+}
+
+/** First screen: use the app with an account, or without one. Says plainly what each choice means. */
+@Composable
+private fun Welcome(vm: ResumeViewModel) {
+    SoftCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("With an account", style = MaterialTheme.typography.titleMedium)
+            Text("Best if you want to keep your resumes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Point(true, "Resumes are saved online and sync between this app and the website")
+            Point(true, "Get them back on any device, even after reinstalling the app")
+            Point(true, "All features, with a bigger daily AI allowance")
+            Point(false, "Needs your email (we send a 6-digit code once)")
+            PrimaryAction("Create an account", false) { vm.authGo(AuthStage.REGISTER) }
+            OutlinedButton(onClick = { vm.authGo(AuthStage.LOGIN) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.small) { Text("Log in") }
+        }
+    }
+    SoftCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Without an account", style = MaterialTheme.typography.titleMedium)
+            Text("Best for a quick try or a one-time resume.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Point(true, "Every feature works: templates, ATS check, cover letter, PDF and Word, AI help")
+            Point(true, "No email, no password")
+            Point(false, "Resumes stay on this phone only, nothing is uploaded. If you delete the app, they are gone")
+            Point(false, "No sync with the website, and a smaller daily AI allowance")
+            Point(false, "Save your PDF to your phone before you uninstall")
+            OutlinedButton(onClick = { vm.enterGuest() }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.small) { Text("Continue without an account") }
+        }
+    }
+}
+
+/** Shown to a guest who logs in or signs up: bring the resumes made so far into the account. */
+@Composable
+private fun KeepGuestRow(count: Int, keep: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Checkbox(checked = keep, onCheckedChange = onChange)
+        Text(
+            if (count == 1) "Add my guest resume to my account" else "Add my $count guest resumes to my account",
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+        )
     }
 }

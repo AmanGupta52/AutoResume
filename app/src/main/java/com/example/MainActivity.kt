@@ -87,10 +87,14 @@ fun AppRoot(vm: ResumeViewModel) {
         }
     }
 
-    // with a backend configured, the app needs an account; without one it keeps working offline as before
+    // with a backend configured, the app asks "with an account or without?"; a guest skips the account screens
+    // (unless they opened log in / sign up); with no backend it keeps working offline as before
     val account by vm.auth.collectAsState()
+    val guest by vm.guest.collectAsState()
+    val guestWantsAccount by vm.guestWantsAccount.collectAsState()
+    BackHandler(enabled = guest && guestWantsAccount && account == null) { vm.guestBackToApp() }
     val parallax = rememberParallax()
-    if (BackendClient.isConfigured && account == null) {
+    if (BackendClient.isConfigured && account == null && (!guest || guestWantsAccount)) {
         AuroraBackground(parallax = parallax) { AuthScreen(vm) }
         return
     }
