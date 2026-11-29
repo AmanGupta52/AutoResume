@@ -16,7 +16,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 enum class AiError(val message: String) {
-    NO_KEY("AI is not available. Log in to your account, and make sure the server has NVIDIA_API_KEY set."),
+    NO_KEY("AI is not available: this app build has no server address (BACKEND_URL), or the server has no NVIDIA_API_KEY. No login is needed."),
     LOGIN("Please log in again to use AI."),
     NO_INTERNET("No internet connection. Check it and tap Retry."),
     TIMEOUT("The AI took too long to answer. Tap Retry."),

@@ -84,6 +84,7 @@ function configProblems(c) {
 function configWarnings(c) {
   const w = [];
   if (c.ai.apiKey && !c.ai.apiKey.startsWith('nvapi-')) w.push('NVIDIA_API_KEY does not start with "nvapi-". Copy the key again from https://build.nvidia.com.');
+  if (c.env === 'production' && c.ai.apiKey && !c.trustProxy) w.push('TRUST_PROXY is not 1: behind Render/Railway/Nginx every guest looks like the same network address, so all guests would share one small AI allowance. Set TRUST_PROXY=1.');
   if (c.env === 'production' && c.clientOrigins.length === 0) w.push('CLIENT_ORIGIN is empty: only the web app served by this server can call the API from a browser.');
   return w;
 }

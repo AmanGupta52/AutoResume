@@ -26,8 +26,8 @@ No key = AI buttons are hidden and everything else keeps working (cover letters 
 
 ## 2. Phone app
 
-Build with only `BACKEND_URL` (see `.env.example`). The app's AI needs a logged-in account because it goes
-through `POST /api/ai/chat`. The old `NVIDIA_API_KEY` / `NVIDIA_MODEL` build settings are gone.
+Build with only `BACKEND_URL` (see `.env.example`). The app's AI goes through `POST /api/ai/chat` and works **without an account**
+(guests get `AI_GUEST_DAILY_LIMIT` requests a day per network address; set `TRUST_PROXY=1` on the host). The old `NVIDIA_API_KEY` / `NVIDIA_MODEL` build settings are gone.
 
 ## 3. What runs where
 
@@ -41,7 +41,7 @@ through `POST /api/ai/chat`. The old `NVIDIA_API_KEY` / `NVIDIA_MODEL` build set
 | PDF, Word, print | yes | yes | device |
 | LinkedIn zip import, guided setup, Hindi | yes | yes | device |
 
-## 4. API (all need `Authorization: Bearer <login token>`)
+## 4. API (`Authorization: Bearer <login token>` is optional: no token = guest)
 
 | Method and path | Body | Answer |
 |---|---|---|
@@ -72,8 +72,9 @@ Errors: `NO_KEY` 503, `BAD_KEY` 502, `RATE_LIMIT` 429, `QUOTA` 429, `BUSY` 429, 
 |---|---|
 | "AI is not set up on this server" | `NVIDIA_API_KEY` is empty on the server; restart after setting it. |
 | "did not accept the server's API key" | Wrong or revoked key. Create a new one at build.nvidia.com. |
-| "retired every AI model" | Temporary NVIDIA outage; the server re-reads the live model list on the next request. |
-| Phone: "Log in to your account..." | AI needs login + `BACKEND_URL` in the build. |
+| "retired every AI model" | Temporary NVIDIA outage. The server tries up to 4 models per request, rests a failing model for a while, and re-reads the live list. |
+| Phone: "AI is not available..." | `BACKEND_URL` is empty in the build (set it as a GitHub secret/variable and rebuild), or the server has no key. |
+| Every guest hits the daily limit quickly | Set `TRUST_PROXY=1` on the host, or raise `AI_GUEST_DAILY_LIMIT`. |
 | 404 on `/api/ai/...` | The deployed backend is the old version. Redeploy. |
 
 Needs Node 20.3 or newer.

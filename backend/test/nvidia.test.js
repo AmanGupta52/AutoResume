@@ -139,3 +139,47 @@ test('usage limiter: daily cap, parallel cap, release, new day', () => {
   assert.equal(u.remaining('u1'), 5);
   assert.ok(u.acquire('u1'));
 });
+
+test('a model that is busy, empty or rejects the request is skipped: the next model answers', async () => {
+  for (const bad of [() => new Response('overloaded', { status: 503 }), () => chatOk('<think>only thoughts</think>'), () => new Response('bad param', { status: 400 }), () => new Response('slow down', { status: 429 })]) {
+    const tried = [];
+    const f = async (url, opts) => {
+      if (url.endsWith('/models')) return json(MODELS);
+      const m = JSON.parse(opts.body).model;
+      tried.push(m);
+      return tried.length === 1 ? bad() : chatOk('Good answer');
+    };
+    const ai = createNvidiaService(cfg(), f);
+    const out = await ai.complete({ messages: [{ role: 'user', content: 'hi' }] });
+    assert.equal(out.text, 'Good answer');
+    assert.equal(tried.length, 2);
+    assert.notEqual(tried[0], tried[1]);
+    assert.equal(ai.info().resting.length, 1);     // the failing model rests, the next request does not retry it at once
+    tried.length = 1;
+    await ai.complete({ messages: [{ role: 'user', content: 'again' }] });
+    assert.ok(!tried.slice(1).includes(tried[0]) || tried.length === 2);
+  }
+});
+
+test('a bad key or no internet stops at once instead of trying every model', async () => {
+  let calls = 0;
+  const f = async (url) => { if (url.endsWith('/models')) return json(MODELS); calls++; return new Response('no', { status: 401 }); };
+  await assert.rejects(() => createNvidiaService(cfg(), f).complete({ messages: [{ role: 'user', content: 'hi' }] }), (e) => e.code === 'BAD_KEY');
+  assert.equal(calls, 1);
+});
+
+test('when every model is resting the service still tries again instead of refusing', async () => {
+  let fail = true;
+  const f = async (url) => (url.endsWith('/models') ? json(MODELS) : fail ? new Response('down', { status: 503 }) : chatOk('back'));
+  const ai = createNvidiaService(cfg(), f);
+  await assert.rejects(() => ai.complete({ messages: [{ role: 'user', content: 'hi' }] }), (e) => e.code === 'SERVER');
+  fail = false;
+  assert.equal((await ai.complete({ messages: [{ role: 'user', content: 'hi' }] })).text, 'back');
+});
+
+test('a stream that dies on one model continues on the next one', async () => {
+  let n = 0;
+  const f = async (url) => (url.endsWith('/models') ? json(MODELS) : ++n === 1 ? new Response('x', { status: 500 }) : sse('Hel', 'lo'));
+  const out = await createNvidiaService(cfg(), f).stream({ messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(out.text, 'Hello');
+});

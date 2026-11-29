@@ -8,7 +8,8 @@
  * breaks sooner or later. This service therefore:
  *  1. tries NVIDIA_MODEL first when one is set (anything but "auto"),
  *  2. asks NVIDIA which chat models are live right now (GET /v1/models) and ranks them (small and fast first),
- *  3. skips any model that answers 410/404 and moves on to the next one,
+ *  3. moves on to the next model whenever one fails (retired, busy, empty answer, too slow, rejects the request)
+ *     and leaves that model alone for a while,
  *  4. remembers the model that worked.
  * Every failure is an AiError with a code; nothing is ever invented.
  */
@@ -42,7 +43,13 @@ const NOT_CHAT = ['embed', 'rerank', 'guard', 'safety', 'clip', 'parse', 'detect
 const PREFER = ['lightning', 'nano', 'instruct', 'flash', 'mini', 'small', 'gemma', 'llama', 'qwen', 'mistral', 'nemotron'];
 const HUGE = /(\d{3,})b/;
 /** Last resort if /v1/models cannot be read. Models seen live on integrate.api.nvidia.com in Nov 2026. */
-const FALLBACK = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-ultra-550b-a55b'];
+const FALLBACK = ['nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia/nemotron-3-ultra-550b-a55b', 'meta/llama-3.3-70b-instruct', 'meta/llama-3.1-8b-instruct'];
+
+/** How long a failing model is left alone before it is tried again, by failure type (ms). */
+const COOLDOWN_MS = { MODEL_GONE: 6 * 3600e3, OTHER: 3600e3, SERVER: 2 * 60e3, EMPTY: 2 * 60e3, TIMEOUT: 2 * 60e3, RATE_LIMIT: 30e3 };
+/** Failures of ONE model: the next model is tried. Anything else (bad key, no internet, no key) would fail for every model. */
+const TRY_NEXT = new Set(Object.keys(COOLDOWN_MS));
+const MAX_ATTEMPTS = 4;
 const MODEL_LIST_TTL_MS = 30 * 60 * 1000;
 
 /** Keeps chat models only and puts fast, small ones first. */
@@ -83,7 +90,7 @@ function createNvidiaService(config, fetchImpl = globalThis.fetch) {
   const c = config.ai;
   const key = String(c.apiKey || '').trim();
   const enabled = key.length > 0 && key !== 'MY_NVIDIA_API_KEY';
-  const dead = new Set();
+  const cooling = new Map(); // model -> { until, err }: models that failed recently
   let working = null;
   let discovered = null;
   let discoveredAt = 0;
@@ -118,27 +125,43 @@ function createNvidiaService(config, fetchImpl = globalThis.fetch) {
     if (c.model) list.add(c.model);
     (await discoverModels(outer)).forEach((m) => list.add(m));
     FALLBACK.forEach((m) => list.add(m));
-    return [...list].filter((m) => !dead.has(m)).slice(0, 6);
+    const now = Date.now();
+    const all = [...list].slice(0, 8);
+    const ready = all.filter((m) => !(cooling.get(m) && cooling.get(m).until > now));
+    // Every model is resting: never refuse, try the ones whose rest ends first.
+    if (!ready.length) return all.sort((a, b) => ((cooling.get(a) || {}).until || 0) - ((cooling.get(b) || {}).until || 0)).slice(0, 3);
+    return ready.slice(0, 6);
   }
 
-  /** Tries the candidate models in order; a retired one (410/404) is skipped and remembered as dead. */
+  /**
+   * Tries the candidate models in order. A model that fails for ITS OWN reason (retired, busy, empty answer, too slow,
+   * rejects the request) is put to rest for a while and the next model is tried. A bad key or no internet stops at once.
+   */
   async function withModels(outer, attempt) {
     if (!enabled) throw new AiError('NO_KEY');
-    let last = new AiError('MODEL_GONE');
+    const started = Date.now();
+    let last = null;
+    let attempts = 0;
     for (let round = 0; round < 2; round++) {
       for (const model of await candidates(outer)) {
+        if (attempts >= MAX_ATTEMPTS || (last && Date.now() - started > c.timeoutMs * 1.5)) throw last;
+        attempts++;
         try {
           const r = await attempt(model);
           working = model;
+          cooling.delete(model);
           return r;
         } catch (e) {
-          if (e instanceof AiError && e.code === 'MODEL_GONE') { dead.add(model); last = e; continue; }
-          throw e;
+          if (!(e instanceof AiError) || !TRY_NEXT.has(e.code)) throw e;
+          cooling.set(model, { until: Date.now() + COOLDOWN_MS[e.code], err: e.code });
+          if (working === model) working = null;
+          last = e;
         }
       }
-      discovered = null; // everything we knew is dead: read the live list again once
+      if (last && last.code === 'MODEL_GONE') discovered = null; // retired models: read the live list again once
+      else break;
     }
-    throw last;
+    throw last || new AiError('MODEL_GONE');
   }
 
   const bodyFor = (model, messages, maxTokens, temperature, stream) => JSON.stringify({
@@ -209,7 +232,7 @@ function createNvidiaService(config, fetchImpl = globalThis.fetch) {
     });
   }
 
-  return { enabled, complete, stream, info: () => ({ enabled, model: working, pinned: c.model || null }) };
+  return { enabled, complete, stream, info: () => ({ enabled, model: working, pinned: c.model || null, resting: [...cooling.entries()].filter(([, v]) => v.until > Date.now()).map(([m, v]) => ({ model: m, why: v.err })) }) };
 }
 
 module.exports = { createNvidiaService, AiError, rankModels, cleanText, FALLBACK };
